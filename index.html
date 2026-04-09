@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PONG</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&display=swap');
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: #0a0a0a;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 100vh;
+    font-family: 'Share Tech Mono', monospace;
+    color: #e8e8e8;
+    overflow: hidden;
+  }
+
+  #scoreboard {
+    display: flex;
+    gap: 80px;
+    font-size: 64px;
+    letter-spacing: 4px;
+    margin-bottom: 20px;
+    text-shadow: 0 0 20px rgba(255,255,255,0.4);
+  }
+
+  #canvas-wrapper {
+    position: relative;
+    border: 2px solid #333;
+    box-shadow: 0 0 60px rgba(255,255,255,0.05), inset 0 0 60px rgba(0,0,0,0.5);
+  }
+
+  canvas {
+    display: block;
+    background: #0a0a0a;
+  }
+
+  #message {
+    margin-top: 18px;
+    font-size: 13px;
+    letter-spacing: 3px;
+    color: #555;
+    text-transform: uppercase;
+  }
+
+  #message span {
+    color: #aaa;
+  }
+
+  #overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    background: rgba(10,10,10,0.88);
+    gap: 16px;
+    transition: opacity 0.3s;
+  }
+
+  #overlay h1 {
+    font-size: 72px;
+    letter-spacing: 16px;
+    text-shadow: 0 0 30px rgba(255,255,255,0.5);
+  }
+
+  #overlay p {
+    font-size: 13px;
+    letter-spacing: 3px;
+    color: #666;
+  }
+
+  #overlay .winner {
+    font-size: 22px;
+    letter-spacing: 6px;
+    color: #fff;
+    text-shadow: 0 0 20px #fff;
+  }
+
+  #overlay button {
+    margin-top: 10px;
+    background: none;
+    border: 1px solid #444;
+    color: #aaa;
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 13px;
+    letter-spacing: 4px;
+    padding: 10px 28px;
+    cursor: pointer;
+    text-transform: uppercase;
+    transition: all 0.2s;
+  }
+
+  #overlay button:hover {
+    border-color: #aaa;
+    color: #fff;
+    box-shadow: 0 0 16px rgba(255,255,255,0.1);
+  }
+</style>
+</head>
+<body>
+
+<div id="scoreboard">
+  <span id="score-left">0</span>
+  <span id="score-right">0</span>
+</div>
+
+<div id="canvas-wrapper">
+  <canvas id="c" width="700" height="450"></canvas>
+  <div id="overlay">
+    <h1>PONG</h1>
+    <p>W / S &nbsp;&nbsp;·&nbsp;&nbsp; ↑ / ↓</p>
+    <button id="start-btn">START GAME</button>
+  </div>
+</div>
+
+<div id="message"><span>PLAYER 1</span> · W/S &nbsp;&nbsp;|&nbsp;&nbsp; <span>PLAYER 2</span> · ↑/↓</div>
+
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const W = canvas.width, H = canvas.height;
+const overlay = document.getElementById('overlay');
+const startBtn = document.getElementById('start-btn');
+const scoreLeft = document.getElementById('score-left');
+const scoreRight = document.getElementById('score-right');
+
+const PAD_W = 10, PAD_H = 80, PAD_SPEED = 6, BALL_SIZE = 10;
+const WIN_SCORE = 7;
+
+let state = 'idle'; // idle, playing, paused, over
+let scores = [0, 0];
+
+let p1 = { x: 20, y: H/2 - PAD_H/2, dy: 0 };
+let p2 = { x: W - 20 - PAD_W, y: H/2 - PAD_H/2, dy: 0 };
+let ball = { x: W/2, y: H/2, dx: 0, dy: 0 };
+let trail = [];
+
+const keys = {};
+document.addEventListener('keydown', e => {
+  keys[e.key] = true;
+  if (state === 'playing' && e.key === 'Escape') pauseGame();
+  else if (state === 'paused' && e.key === 'Escape') resumeGame();
+});
+document.addEventListener('keyup', e => keys[e.key] = false);
+
+startBtn.addEventListener('click', () => {
+  if (state === 'idle' || state === 'over') startGame();
+  else if (state === 'paused') resumeGame();
+});
+
+function startGame() {
+  scores = [0, 0];
+  scoreLeft.textContent = '0';
+  scoreRight.textContent = '0';
+  resetBall(1);
+  p1.y = H/2 - PAD_H/2;
+  p2.y = H/2 - PAD_H/2;
+  overlay.style.display = 'none';
+  state = 'playing';
+  requestAnimationFrame(loop);
+}
+
+function pauseGame() {
+  state = 'paused';
+  overlay.innerHTML = `<p style="letter-spacing:6px;color:#555">PAUSED</p><button id="start-btn">RESUME</button>`;
+  overlay.style.display = 'flex';
+  document.getElementById('start-btn').addEventListener('click', resumeGame);
+}
+
+function resumeGame() {
+  overlay.style.display = 'none';
+  state = 'playing';
+  requestAnimationFrame(loop);
+}
+
+function resetBall(dir) {
+  ball.x = W / 2;
+  ball.y = H / 2 + (Math.random() * 100 - 50);
+  const speed = 5;
+  const angle = (Math.random() * 40 - 20) * Math.PI / 180;
+  ball.dx = dir * speed * Math.cos(angle);
+  ball.dy = speed * Math.sin(angle);
+  trail = [];
+}
+
+function loop() {
+  if (state !== 'playing') return;
+  update();
+  draw();
+  requestAnimationFrame(loop);
+}
+
+function update() {
+  // Paddle movement
+  if (keys['w'] || keys['W']) p1.y = Math.max(0, p1.y - PAD_SPEED);
+  if (keys['s'] || keys['S']) p1.y = Math.min(H - PAD_H, p1.y + PAD_SPEED);
+  if (keys['ArrowUp']) p2.y = Math.max(0, p2.y - PAD_SPEED);
+  if (keys['ArrowDown']) p2.y = Math.min(H - PAD_H, p2.y + PAD_SPEED);
+
+  // Ball movement
+  trail.push({ x: ball.x, y: ball.y });
+  if (trail.length > 12) trail.shift();
+
+  ball.x += ball.dx;
+  ball.y += ball.dy;
+
+  // Wall bounce
+  if (ball.y - BALL_SIZE/2 <= 0) { ball.y = BALL_SIZE/2; ball.dy *= -1; }
+  if (ball.y + BALL_SIZE/2 >= H) { ball.y = H - BALL_SIZE/2; ball.dy *= -1; }
+
+  // Paddle collision
+  if (collide(ball, p1)) {
+    ball.x = p1.x + PAD_W + BALL_SIZE/2;
+    deflect(ball, p1);
+  }
+  if (collide(ball, p2)) {
+    ball.x = p2.x - BALL_SIZE/2;
+    deflect(ball, p2);
+  }
+
+  // Score
+  if (ball.x < 0) { score(1); return; }
+  if (ball.x > W) { score(0); return; }
+}
+
+function collide(b, p) {
+  return b.x - BALL_SIZE/2 < p.x + PAD_W &&
+         b.x + BALL_SIZE/2 > p.x &&
+         b.y - BALL_SIZE/2 < p.y + PAD_H &&
+         b.y + BALL_SIZE/2 > p.y;
+}
+
+function deflect(b, p) {
+  const relY = (b.y - (p.y + PAD_H/2)) / (PAD_H/2);
+  const angle = relY * 60 * Math.PI / 180;
+  const speed = Math.min(Math.sqrt(b.dx*b.dx + b.dy*b.dy) * 1.04, 14);
+  const dir = b.dx > 0 ? -1 : 1;
+  b.dx = dir * speed * Math.cos(angle);
+  b.dy = speed * Math.sin(angle);
+}
+
+function score(player) {
+  scores[player]++;
+  scoreLeft.textContent = scores[0];
+  scoreRight.textContent = scores[1];
+  if (scores[player] >= WIN_SCORE) {
+    gameOver(player);
+  } else {
+    resetBall(player === 0 ? 1 : -1);
+  }
+}
+
+function gameOver(player) {
+  state = 'over';
+  overlay.innerHTML = `
+    <div class="winner">PLAYER ${player+1} WINS</div>
+    <p style="color:#444;letter-spacing:3px">${scores[0]} — ${scores[1]}</p>
+    <button id="start-btn">PLAY AGAIN</button>
+  `;
+  overlay.style.display = 'flex';
+  document.getElementById('start-btn').addEventListener('click', startGame);
+}
+
+function draw() {
+  ctx.clearRect(0, 0, W, H);
+
+  // Center dashed line
+  ctx.setLineDash([8, 12]);
+  ctx.strokeStyle = '#222';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(W/2, 0);
+  ctx.lineTo(W/2, H);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Ball trail
+  trail.forEach((t, i) => {
+    const alpha = (i / trail.length) * 0.25;
+    const size = BALL_SIZE * (i / trail.length) * 0.8;
+    ctx.fillStyle = `rgba(255,255,255,${alpha})`;
+    ctx.beginPath();
+    ctx.arc(t.x, t.y, size, 0, Math.PI*2);
+    ctx.fill();
+  });
+
+  // Ball
+  ctx.fillStyle = '#fff';
+  ctx.shadowBlur = 16;
+  ctx.shadowColor = '#fff';
+  ctx.beginPath();
+  ctx.arc(ball.x, ball.y, BALL_SIZE/2, 0, Math.PI*2);
+  ctx.fill();
+  ctx.shadowBlur = 0;
+
+  // Paddles
+  drawPaddle(p1);
+  drawPaddle(p2);
+}
+
+function drawPaddle(p) {
+  ctx.fillStyle = '#e8e8e8';
+  ctx.shadowBlur = 10;
+  ctx.shadowColor = 'rgba(255,255,255,0.3)';
+  const r = 4;
+  ctx.beginPath();
+  ctx.roundRect(p.x, p.y, PAD_W, PAD_H, r);
+  ctx.fill();
+  ctx.shadowBlur = 0;
+}
+
+// Initial draw
+draw();
+</script>
+</body>
+</html>
